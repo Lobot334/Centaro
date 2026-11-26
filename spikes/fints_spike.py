@@ -1,0 +1,113 @@
+"""FinTS spike: fetch accounts and transactions from a German bank.
+
+Bank code, server URL and product ID come from data/fints_config.json (not in git):
+    {"blz": "<bank code>", "server": "<FinTS PIN/TAN URL>", "product_id": "<registered id>"}
+Environment variables FINTS_BLZ, FINTS_SERVER, FINTS_PRODUCT_ID override it.
+
+Run interactively in your own terminal (asks for login name and PIN):
+    .venv\\Scripts\\python.exe spikes\\fints_spike.py
+
+Writes data/fints_spike.json (transactions) and data/fints_client_state.bin
+(client state without PIN, lets later runs skip the TAN within the SCA window).
+"""
+import datetime
+import getpass
+import json
+import logging
+import os
+import sys
+import time
+from pathlib import Path
+
+from fints.client import FinTS3PinTanClient, NeedTANResponse
+from fints.utils import minimal_interactive_cli_bootstrap
+
+DAYS_BACK = int(os.environ.get("FINTS_DAYS", "365"))
+DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+CONFIG_FILE = DATA_DIR / "fints_config.json"
+STATE_FILE = DATA_DIR / "fints_client_state.bin"
+OUT_FILE = DATA_DIR / "fints_spike.json"
+
+
+def resolve_tan(client, response):
+    while isinstance(response, NeedTANResponse):
+        if response.decoupled:
+            print(">> Bitte den Auftrag in der S-pushTAN-App freigeben ...")
+            time.sleep(3)
+            response = client.send_tan(response, "")
+        else:
+            print(response.challenge)
+            response = client.send_tan(response, input("TAN: ").strip())
+    return response
+
+
+def to_jsonable(value):
+    if isinstance(value, (datetime.date, datetime.datetime)):
+        return value.isoformat()
+    if hasattr(value, "amount") and hasattr(value, "currency"):
+        return {"amount": str(value.amount), "currency": value.currency}
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
+    return str(value)
+
+
+def load_config():
+    config = json.loads(CONFIG_FILE.read_text(encoding="utf-8")) if CONFIG_FILE.exists() else {}
+    for key in ("blz", "server", "product_id"):
+        config[key] = os.environ.get(f"FINTS_{key.upper()}") or config.get(key)
+    missing = [key for key, value in config.items() if not value]
+    if missing:
+        sys.exit(f"Missing FinTS config: {', '.join(missing)} (see {CONFIG_FILE}).")
+    return config
+
+
+def main():
+    config = load_config()
+    if os.environ.get("FINTS_DEBUG"):
+        logging.basicConfig(level=logging.DEBUG)
+
+    user = input("Anmeldename (Online-Banking): ").strip()
+    pin = getpass.getpass("PIN: ")
+    state = STATE_FILE.read_bytes() if STATE_FILE.exists() else None
+
+    client = FinTS3PinTanClient(config["blz"], user, pin, config["server"],
+                                product_id=config["product_id"], from_data=state)
+    minimal_interactive_cli_bootstrap(client)
+
+    result = {"server": config["server"], "accounts": []}
+    with client:
+        if client.init_tan_response:
+            print("Login braucht Freigabe.")
+            resolve_tan(client, client.init_tan_response)
+
+        accounts = resolve_tan(client, client.get_sepa_accounts())
+        print(f"{len(accounts)} Konten gefunden.")
+        start = datetime.date.today() - datetime.timedelta(days=DAYS_BACK)
+        for account in accounts:
+            print(f"- {account.iban}  ({account.accountnumber})")
+            try:
+                balance = resolve_tan(client, client.get_balance(account))
+            except Exception as exc:  # noqa: BLE001 - spike: report and continue
+                balance = f"error: {exc}"
+            transactions = resolve_tan(client, client.get_transactions(account, start_date=start))
+            rows = [{k: to_jsonable(v) for k, v in t.data.items()} for t in transactions]
+            print(f"  Saldo: {balance}  |  {len(rows)} Umsaetze seit {start}")
+            for row in rows[-3:]:
+                print(f"    {row.get('date')}  {row.get('amount')}  {row.get('applicant_name')}")
+            result["accounts"].append({
+                "iban": account.iban,
+                "number": account.accountnumber,
+                "balance": str(balance),
+                "transactions": rows,
+            })
+
+    DATA_DIR.mkdir(exist_ok=True)
+    STATE_FILE.write_bytes(client.deconstruct(including_private=False))
+    tmp = OUT_FILE.with_suffix(".json.neu")
+    tmp.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, OUT_FILE)
+    print(f"Gespeichert: {OUT_FILE}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,13 @@
+- erstelle ein Ausgaben Theoretisch (Miete, Mensa, ...)
+- und ein Ausgaben Tatsächlich
+- Neue Kategorie Hochschule Semesterbeitrag
+
+- Backup Sicherung: Speichern von Druckansichten
+- Speichern der Änderungen von Kategorien (oder Kategorien immer in html anpassen)
+
+
+- Eine Neue KAtegorie wo man direkt sieht -> welche dinge sind neu dazugekommen welche haben sich verändert (und um welche Differenz) Bezogen normal auf aktellen Monat standardmäßig (oder nach Auswahl auch auf meherere) oder direkt auf alles neue, bin mir auch noch unsicher -> aber eigentlich ziel ist immer aktuellen Monat Infos herzustellen, deswegen neuer Monat was koam neu dazu amcht glaub am meisten sinn.
+
+
+- Grafiks overhaul (mit fabel mcp screenshot Iteration)
+- Kategorien im vergleich kilckbar machen und die Tabelle darunter nur die Kategorie anzeigen -> also den Aktuellen Monat balken und den durchschnitt (nicht nur den balken den man angeklickt hat sondern auch seinevergleichspartner. 

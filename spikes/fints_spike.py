@@ -63,20 +63,10 @@ def load_config():
     return config
 
 
-def show_bank_responses(client):
-    """Print every bank response code; python-fints stays silent during dialog setup."""
-    process = client._process_response
-
-    def wrapper(dialog, segment, response):
-        print(f"  Bank: {response.code} {response.text} {response.reference_element or ''} {response.parameters or ''}")
-        return process(dialog, segment, response)
-
-    client._process_response = wrapper
-
-
-def save_bank_messages(client):
-    """Write every message received from the bank to RESPONSE_FILE (requests hold the PIN, so
-    only answers are kept)."""
+def watch_bank_messages(client):
+    """Print every response code of every bank message and keep the full answers in
+    RESPONSE_FILE (requests hold the PIN, so only answers are kept). python-fints stays silent
+    during dialog setup and raises on the message-level error before the segment-level reason."""
     RESPONSE_FILE.write_text("", encoding="utf-8")
     connection = client.connection
     send = connection.send
@@ -85,6 +75,9 @@ def save_bank_messages(client):
         answer = send(message)
         with RESPONSE_FILE.open("a", encoding="utf-8") as out:
             out.write(repr(answer) + "\n\n")
+        for segment in answer.find_segments(("HIRMG", "HIRMS")):
+            for response in segment.responses:
+                print(f"  Bank: {response.code} {response.text}")
         return answer
 
     connection.send = wrapper
@@ -115,10 +108,7 @@ def main():
     if not client.allowed_security_functions:
         client.allowed_security_functions = [PUSH_TAN]
         client.set_tan_mechanism(PUSH_TAN)
-    show_bank_responses(client)
-    save_bank_messages(client)
-    odd = [hex(ord(ch)) for ch in user if not ch.isascii() or not ch.isprintable()]
-    print(f"  Anmeldename: {len(user)} Zeichen, nur Ziffern: {user.isdigit()}, unsichtbare/Sonderzeichen: {odd or 'keine'}")
+    watch_bank_messages(client)
     minimal_interactive_cli_bootstrap(client)
 
     result = {"server": config["server"], "accounts": []}

@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 from fints.client import FinTS3PinTanClient, NeedTANResponse
-from fints.exceptions import FinTSClientError
+from fints.formals import CUSTOMER_ID_ANONYMOUS
 from fints.utils import minimal_interactive_cli_bootstrap
 
 PUSH_TAN = "923"
@@ -73,21 +73,15 @@ def show_bank_responses(client):
     client._process_response = wrapper
 
 
-def bootstrap(client):
+def fetch_bank_parameters(config):
     """Without bank parameters python-fints sends the first dialog without HKTAN, which the
-    Sparkasse rejects for real users (9050). The rejection carries the parameters, so retry
-    with pushTAN 2.0 set, which adds the HKTAN segment."""
-    try:
-        minimal_interactive_cli_bootstrap(client)
-        return
-    except FinTSClientError:
-        mechanisms = client.get_tan_mechanisms()
-        print(f"  TAN-Verfahren aus der Bankantwort: {', '.join(mechanisms) or 'keine'}")
-        if PUSH_TAN not in mechanisms:
-            raise
-    print(f"  Zweiter Versuch mit pushTAN 2.0 ({PUSH_TAN}) ...")
-    client.set_tan_mechanism(PUSH_TAN)
-    minimal_interactive_cli_bootstrap(client)
+    Sparkasse rejects for real users (9050) without sending its parameters. An anonymous
+    dialog (no PIN, no signature) returns them."""
+    anonymous = FinTS3PinTanClient(config["blz"], CUSTOMER_ID_ANONYMOUS, None, config["server"],
+                                   product_id=config["product_id"])
+    with anonymous:
+        pass
+    return anonymous.deconstruct(including_private=False)
 
 
 def main():
@@ -97,12 +91,15 @@ def main():
 
     user = input("Anmeldename (Online-Banking): ").strip()
     pin = input("PIN: ").strip()
-    state = STATE_FILE.read_bytes() if STATE_FILE.exists() else None
+    state = STATE_FILE.read_bytes() if STATE_FILE.exists() else fetch_bank_parameters(config)
 
     client = FinTS3PinTanClient(config["blz"], user, pin, config["server"],
                                 product_id=config["product_id"], from_data=state)
+    if not client.allowed_security_functions:
+        client.allowed_security_functions = [PUSH_TAN]
+        client.set_tan_mechanism(PUSH_TAN)
     show_bank_responses(client)
-    bootstrap(client)
+    minimal_interactive_cli_bootstrap(client)
 
     result = {"server": config["server"], "accounts": []}
     with client:

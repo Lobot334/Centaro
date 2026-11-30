@@ -60,10 +60,21 @@ def load_config():
     return config
 
 
+def show_bank_responses(client):
+    """Print every bank response code; python-fints stays silent during dialog setup."""
+    process = client._process_response
+
+    def wrapper(dialog, segment, response):
+        print(f"  Bank: {response.code} {response.text}")
+        return process(dialog, segment, response)
+
+    client._process_response = wrapper
+
+
 def main():
     config = load_config()
-    logging.basicConfig(level=logging.DEBUG if os.environ.get("FINTS_DEBUG") else logging.INFO,
-                        format="%(levelname)s %(message)s")
+    if os.environ.get("FINTS_DEBUG"):
+        logging.basicConfig(level=logging.DEBUG)
 
     user = input("Anmeldename (Online-Banking): ").strip()
     pin = input("PIN: ").strip()
@@ -71,6 +82,7 @@ def main():
 
     client = FinTS3PinTanClient(config["blz"], user, pin, config["server"],
                                 product_id=config["product_id"], from_data=state)
+    show_bank_responses(client)
     minimal_interactive_cli_bootstrap(client)
 
     result = {"server": config["server"], "accounts": []}

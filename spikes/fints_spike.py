@@ -67,7 +67,10 @@ def main():
         logging.basicConfig(level=logging.DEBUG)
 
     user = input("Anmeldename (Online-Banking): ").strip()
-    pin = getpass.getpass("PIN: ")
+    if sys.stdin.isatty():
+        pin = getpass.getpass("PIN (Eingabe bleibt unsichtbar, dann Enter): ")
+    else:
+        pin = input("PIN (sichtbar, kein echtes Terminal): ").strip()
     state = STATE_FILE.read_bytes() if STATE_FILE.exists() else None
 
     client = FinTS3PinTanClient(config["blz"], user, pin, config["server"],

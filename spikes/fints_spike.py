@@ -19,8 +19,10 @@ import time
 from pathlib import Path
 
 from fints.client import FinTS3PinTanClient, NeedTANResponse
+from fints.exceptions import FinTSClientError
 from fints.utils import minimal_interactive_cli_bootstrap
 
+PUSH_TAN = "923"
 DAYS_BACK = int(os.environ.get("FINTS_DAYS", "365"))
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 CONFIG_FILE = DATA_DIR / "fints_config.json"
@@ -71,6 +73,23 @@ def show_bank_responses(client):
     client._process_response = wrapper
 
 
+def bootstrap(client):
+    """Without bank parameters python-fints sends the first dialog without HKTAN, which the
+    Sparkasse rejects for real users (9050). The rejection carries the parameters, so retry
+    with pushTAN 2.0 set, which adds the HKTAN segment."""
+    try:
+        minimal_interactive_cli_bootstrap(client)
+        return
+    except FinTSClientError:
+        mechanisms = client.get_tan_mechanisms()
+        print(f"  TAN-Verfahren aus der Bankantwort: {', '.join(mechanisms) or 'keine'}")
+        if PUSH_TAN not in mechanisms:
+            raise
+    print(f"  Zweiter Versuch mit pushTAN 2.0 ({PUSH_TAN}) ...")
+    client.set_tan_mechanism(PUSH_TAN)
+    minimal_interactive_cli_bootstrap(client)
+
+
 def main():
     config = load_config()
     if os.environ.get("FINTS_DEBUG"):
@@ -83,7 +102,7 @@ def main():
     client = FinTS3PinTanClient(config["blz"], user, pin, config["server"],
                                 product_id=config["product_id"], from_data=state)
     show_bank_responses(client)
-    minimal_interactive_cli_bootstrap(client)
+    bootstrap(client)
 
     result = {"server": config["server"], "accounts": []}
     with client:

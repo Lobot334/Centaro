@@ -28,6 +28,7 @@ DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 CONFIG_FILE = DATA_DIR / "fints_config.json"
 STATE_FILE = DATA_DIR / "fints_client_state.bin"
 OUT_FILE = DATA_DIR / "fints_spike.json"
+RESPONSE_FILE = DATA_DIR / "fints_responses.txt"
 
 
 def resolve_tan(client, response):
@@ -67,10 +68,26 @@ def show_bank_responses(client):
     process = client._process_response
 
     def wrapper(dialog, segment, response):
-        print(f"  Bank: {response.code} {response.text}")
+        print(f"  Bank: {response.code} {response.text} {response.reference_element or ''} {response.parameters or ''}")
         return process(dialog, segment, response)
 
     client._process_response = wrapper
+
+
+def save_bank_messages(client):
+    """Write every message received from the bank to RESPONSE_FILE (requests hold the PIN, so
+    only answers are kept)."""
+    RESPONSE_FILE.write_text("", encoding="utf-8")
+    connection = client.connection
+    send = connection.send
+
+    def wrapper(message):
+        answer = send(message)
+        with RESPONSE_FILE.open("a", encoding="utf-8") as out:
+            out.write(repr(answer) + "\n\n")
+        return answer
+
+    connection.send = wrapper
 
 
 def fetch_bank_parameters(config):
@@ -99,6 +116,9 @@ def main():
         client.allowed_security_functions = [PUSH_TAN]
         client.set_tan_mechanism(PUSH_TAN)
     show_bank_responses(client)
+    save_bank_messages(client)
+    odd = [hex(ord(ch)) for ch in user if not ch.isascii() or not ch.isprintable()]
+    print(f"  Anmeldename: {len(user)} Zeichen, nur Ziffern: {user.isdigit()}, unsichtbare/Sonderzeichen: {odd or 'keine'}")
     minimal_interactive_cli_bootstrap(client)
 
     result = {"server": config["server"], "accounts": []}

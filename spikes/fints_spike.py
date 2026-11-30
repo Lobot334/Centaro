@@ -4,14 +4,13 @@ Bank code, server URL and product ID come from data/fints_config.json (not in gi
     {"blz": "<bank code>", "server": "<FinTS PIN/TAN URL>", "product_id": "<registered id>"}
 Environment variables FINTS_BLZ, FINTS_SERVER, FINTS_PRODUCT_ID override it.
 
-Run interactively in your own terminal (asks for login name and PIN):
+Run interactively in your own terminal (asks for login name and PIN, PIN is echoed):
     .venv\\Scripts\\python.exe spikes\\fints_spike.py
 
 Writes data/fints_spike.json (transactions) and data/fints_client_state.bin
 (client state without PIN, lets later runs skip the TAN within the SCA window).
 """
 import datetime
-import getpass
 import json
 import logging
 import os
@@ -63,14 +62,11 @@ def load_config():
 
 def main():
     config = load_config()
-    if os.environ.get("FINTS_DEBUG"):
-        logging.basicConfig(level=logging.DEBUG)
+    logging.basicConfig(level=logging.DEBUG if os.environ.get("FINTS_DEBUG") else logging.INFO,
+                        format="%(levelname)s %(message)s")
 
     user = input("Anmeldename (Online-Banking): ").strip()
-    if sys.stdin.isatty():
-        pin = getpass.getpass("PIN (Eingabe bleibt unsichtbar, dann Enter): ")
-    else:
-        pin = input("PIN (sichtbar, kein echtes Terminal): ").strip()
+    pin = input("PIN: ").strip()
     state = STATE_FILE.read_bytes() if STATE_FILE.exists() else None
 
     client = FinTS3PinTanClient(config["blz"], user, pin, config["server"],
